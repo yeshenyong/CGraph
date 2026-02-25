@@ -11,6 +11,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <future>
 
 #include "GEvent.h"
 #include "../GraphManager.h"
@@ -37,30 +38,45 @@ public:
      * 触发事件
      * @param key
      * @param type
+     * @param strategy, 仅当异步的时候生效
      * @return
      */
-    CStatus trigger(const std::string &key, GEventType type);
+    CStatus trigger(const std::string &key, GEventType type, GEventAsyncStrategy strategy);
 
-    CStatus init() override;
+    /**
+     * 异步事件触发
+     * @param key
+     * @param strategy
+     * @return
+     */
+    std::shared_future<CVoid> asyncTrigger(const std::string &key, GEventAsyncStrategy strategy);
 
-    CStatus destroy() override;
+protected:
+    CStatus init() final;
+
+    CStatus destroy() final;
 
     CStatus clear() final;
 
-    GEventObject* setThreadPool(UThreadPoolPtr ptr) override;
+    GEventObjectPtr setThreadPool(UThreadPoolPtr ptr) final;
 
     explicit GEventManager() = default;
 
     ~GEventManager() override;
 
-protected:
+    CStatus reset() final;
+
     CGRAPH_NO_ALLOWED_COPY(GEventManager)
 
 private:
-    std::unordered_map<std::string, GEventPtr> events_map_;    // event 管理类
+    std::unordered_map<std::string, GEventPtr> events_map_ {};    // event 管理类
 
-    friend class UAllocator;
+    friend class CAllocator;
     friend class GPipeline;
+    friend class GStorage;
+
+private:
+    CStatus __create_4py(GEventPtr event, const std::string& key);
 };
 
 using GEventManagerPtr = GEventManager *;

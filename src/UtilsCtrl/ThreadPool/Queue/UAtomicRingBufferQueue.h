@@ -12,12 +12,13 @@
 #include <vector>
 #include <atomic>
 #include <chrono>
+#include <memory>
 
 #include "UQueueObject.h"
 
 CGRAPH_NAMESPACE_BEGIN
 
-template<typename T, CUint capacity = CGRAPH_DEFAULT_RINGBUFFER_SIZE>
+template<typename T, CUInt capacity = CGRAPH_DEFAULT_RINGBUFFER_SIZE>
 class UAtomicRingBufferQueue : public UQueueObject {
 public:
     explicit UAtomicRingBufferQueue() {
@@ -37,7 +38,7 @@ public:
      * @return
      * @notice 谨慎使用，push信息之后，不推荐使用
      */
-    UAtomicRingBufferQueue* setCapacity(CUint size) {
+    UAtomicRingBufferQueue* setCapacity(const CUInt size) {
         capacity_ = size;
         ring_buffer_queue_.resize(capacity_);
         return this;
@@ -47,37 +48,49 @@ public:
      * 获取容量信息
      * @return
      */
-    CUint getCapacity() const {
+    CUInt getCapacity() const {
         return capacity_;
     }
 
     /**
-     * 写入信息
+     * 写入智能指针类型的信息
+     * @tparam TImpl
      * @param value
+     * @param strategy
      * @return
      */
     template<class TImpl = T>
-    CVoid push(const TImpl& value) {
+    CVoid push(const std::shared_ptr<TImpl>& value, const URingBufferPushStrategy strategy) {
         {
             CGRAPH_UNIQUE_LOCK lk(mutex_);
             if (isFull()) {
-                push_cv_.wait(lk, [this] { return !isFull(); });
+                switch (strategy) {
+                    case URingBufferPushStrategy::WAIT:
+                        push_cv_.wait(lk, [this] { return !isFull(); });
+                        break;
+                    case URingBufferPushStrategy::REPLACE:
+                        head_ = (head_ + 1) % capacity_;
+                        break;
+                    case URingBufferPushStrategy::DROP:
+                        return;    // 直接返回，不写入即可
+                }
             }
 
-            ring_buffer_queue_[tail_] = std::move(c_make_unique<TImpl>(value));
+            ring_buffer_queue_[tail_] = value;
             tail_ = (tail_ + 1) % capacity_;
         }
         pop_cv_.notify_one();
     }
 
     /**
-     * 等待弹出信息
+     * 等待弹出信息。ps：当入参为智能指针的情况
+     * @tparam TImpl
      * @param value
      * @param timeout
      * @return
      */
     template<class TImpl = T>
-    CStatus waitPopWithTimeout(TImpl& value, CMSec timeout) {
+    CStatus waitPopWithTimeout(std::shared_ptr<TImpl>& value, const CMSec timeout) {
         CGRAPH_FUNCTION_BEGIN
         {
             CGRAPH_UNIQUE_LOCK lk(mutex_);
@@ -88,8 +101,7 @@ public:
                 CGRAPH_RETURN_ERROR_STATUS("receive message timeout.")
             }
 
-            value = (*ring_buffer_queue_[head_]);
-            *ring_buffer_queue_[head_] = {};
+            value = std::move(ring_buffer_queue_[head_]);
             head_ = (head_ + 1) % capacity_;
         }
         push_cv_.notify_one();
@@ -109,26 +121,34 @@ public:
     }
 
 protected:
-    CBool isFull() {
+    /**
+     * 当前队列是否为满
+     * @return
+     */
+    CBool isFull() const {
         // 空出来一个位置，这个时候不让 tail写入
         return head_ == (tail_ + 1) % capacity_;
     }
 
-    CBool isEmpty() {
+    /**
+     * 当前队列是否为空
+     * @return
+     */
+    CBool isEmpty() const {
         return head_ == tail_;
     }
 
     CGRAPH_NO_ALLOWED_COPY(UAtomicRingBufferQueue)
 
 private:
-    CUint head_;                                                    // 头结点位置
-    CUint tail_;                                                    // 尾结点位置
-    CUint capacity_;                                                // 环形缓冲的容量大小
+    CUInt head_;                                                    // 头结点位置
+    CUInt tail_;                                                    // 尾结点位置
+    CUInt capacity_;                                                // 环形缓冲的容量大小
 
     std::condition_variable push_cv_;                               // 写入的条件变量。为了保持语义完整，也考虑今后多入多出的可能性，不使用 父类中的 cv_了
     std::condition_variable pop_cv_;                                // 读取的条件变量
 
-    std::vector<std::unique_ptr<T> > ring_buffer_queue_;            // 环形缓冲区
+    std::vector<std::shared_ptr<T> > ring_buffer_queue_;            // 环形缓冲区
 };
 
 CGRAPH_NAMESPACE_END

@@ -2,7 +2,7 @@
 @Author: Chunel
 @Contact: chunel@foxmail.com
 @File: GStaticEngine.cpp
-@Time: 2022/12/11 16:43
+@Time: 2024/7/27 10:40
 @Desc: 
 ***************************/
 
@@ -12,106 +12,35 @@ CGRAPH_NAMESPACE_BEGIN
 
 CStatus GStaticEngine::setup(const GSortedGElementPtrSet& elements) {
     CGRAPH_FUNCTION_BEGIN
-    status = mark(elements);
-    CGRAPH_FUNCTION_CHECK_STATUS
+    element_mat_.clear();
 
-    status = analyse(elements);
-    CGRAPH_FUNCTION_END
-}
-
-
-CStatus GStaticEngine::mark(const GSortedGElementPtrSet& elements) {
-    CGRAPH_FUNCTION_BEGIN
-    total_element_size_ = (CUint)elements.size();    // 仅赋值一次，不会改变了
-
-    /**
-     * 认定图可以连通的判定条件：
-     * 1，当前节点仅有一个依赖
-     * 2，当前节点依赖的节点，只有一个后继
-     * 3，当前节点的依赖的后继，仍是当前节点
-     */
-    for (GElementPtr element : elements) {
-        if (1 == element->dependence_.size()
-            && 1 == (*element->dependence_.begin())->run_before_.size()
-            && (*(element->dependence_.begin()))->run_before_.find(element) != (*(element->dependence_.begin()))->run_before_.end()) {
-            element->linkable_ = true;
+    GElementPtrArr curArr;
+    CSize totalSize = 0;
+    for (auto element : elements) {
+        CGRAPH_ASSERT_NOT_NULL(element)
+        element->refresh();
+        if (element->dependence_.empty()) {
+            curArr.push_back(element);
+            totalSize++;
         }
     }
 
-    CGRAPH_FUNCTION_END
-}
-
-
-CStatus GStaticEngine::analyse(const GSortedGElementPtrSet& elements) {
-    CGRAPH_FUNCTION_BEGIN
-    run_element_size_ = 0;
-    para_cluster_arrs_.clear();
-
-    GClusterArr curClusterArr;    // 记录每一层，可以并行的逻辑
-    for (GElementPtr element : elements) {
-        if (!element->isRunnable() || element->isLinkable()) {
-            continue;
-        }
-
-        GCluster curCluster;
-        GElementPtr curElement = element;
-        curCluster.addElement(curElement);
-
-        /* 将linkable的节点，统一放到一个cluster中 */
-        while (1 == curElement->run_before_.size()
-               && (*curElement->run_before_.begin())->isLinkable()) {
-            // 将下一个放到cluster中处理
-            curElement = (*curElement->run_before_.begin());
-            curCluster.addElement(curElement);
-        }
-        curClusterArr.emplace_back(curCluster);
-    }
-    para_cluster_arrs_.emplace_back(curClusterArr);
-
-    GClusterArr runnableClusterArr;
-    while (!curClusterArr.empty() && run_element_size_ <= total_element_size_) {
-        runnableClusterArr = curClusterArr;
-        curClusterArr.clear();
-
-        for (GClusterRef cluster : runnableClusterArr) {
-            status = cluster.process(true);    // 不执行run方法的process
-            CGRAPH_FUNCTION_CHECK_STATUS
-        }
-        run_element_size_ += (CUint)runnableClusterArr.size();
-
-        GElementPtrSet duplications;
-        for (GClusterRef cluster : runnableClusterArr) {
-            for (GElementPtr element : cluster.group_elements_arr_) {
-                for (GElementPtr cur : element->run_before_) {
-                    /**
-                     * 判断element是否需要被加入
-                     * 1，该元素是可以执行的
-                     * 2，该元素本次循环是第一次被遍历
-                     */
-                    if (cur->isRunnable() && duplications.end() == duplications.find(cur)) {
-                        GCluster curCluster;
-                        GElementPtr curElement = cur;
-                        curCluster.addElement(curElement);
-                        duplications.insert(curElement);
-
-                        while (1 == curElement->run_before_.size()
-                               && (*curElement->run_before_.begin())->isLinkable()) {
-                            curElement = (*curElement->run_before_.begin());
-                            curCluster.addElement(curElement);
-                            duplications.insert(curElement);
-                        }
-                        curClusterArr.emplace_back(curCluster);
-                    }
+    while (!curArr.empty()) {
+        element_mat_.emplace_back(curArr);
+        GElementPtrArr runnableArr = curArr;
+        curArr.clear();
+        for (const auto element : runnableArr) {
+            for (auto cur : element->run_before_) {
+                if (0 == (--cur->left_depend_)) {
+                    curArr.push_back(cur);
+                    totalSize++;
                 }
             }
         }
-
-        /* 为空的话，直接退出循环；不为空的话，放入para信息中 */
-        if (!curClusterArr.empty()) {
-            para_cluster_arrs_.emplace_back(curClusterArr);
-        }
     }
 
+    CGRAPH_RETURN_ERROR_STATUS_BY_CONDITION(totalSize != elements.size(),
+                                            "static engine parse error");
     CGRAPH_FUNCTION_END
 }
 
@@ -119,64 +48,29 @@ CStatus GStaticEngine::analyse(const GSortedGElementPtrSet& elements) {
 CStatus GStaticEngine::run() {
     CGRAPH_FUNCTION_BEGIN
 
-    run_element_size_ = 0;    // 每次执行的时候，
-    std::vector<CMSec> curClusterTtl;    // 用于记录分解后，每个cluster包含的element的个数，用于验证执行的超时情况。
-    std::vector<std::future<CStatus> > futures;
-
-    for (GClusterArrRef clusterArr : para_cluster_arrs_) {
-        futures.clear();
-        curClusterTtl.clear();
-
-        /** 将分解后的pipeline信息，以cluster为维度，放入线程池依次执行 */
-        for (GClusterRef cluster : clusterArr) {
-            futures.emplace_back(thread_pool_->commit([&cluster] {
-                return cluster.process(false);
-            }, this->schedule_strategy_));
-
-            run_element_size_ += cluster.getElementNum();
-            curClusterTtl.emplace_back(cluster.getElementNum() * element_run_ttl_);
-        }
-
-        int index = 0;
-        for (auto& fut : futures) {
-            // 不设定最大运行周期的情况（默认情况）
-            if (likely(CGRAPH_DEFAULT_ELEMENT_RUN_TTL == element_run_ttl_)) {
-                status += fut.get();
+    for (const auto& arr : element_mat_) {
+        std::vector<std::future<CStatus>> futures;
+        GElementPtrArr macros;
+        for (auto* element : arr) {
+            if (element->isMacro() && element->isDefaultBinding()) {
+                // 未绑定线程的微任务，直接放到 macros 中，减少线程切换
+                macros.emplace_back(element);
             } else {
-                // 如果设定超时时间，则以超时时间为准
-                const auto& futStatus = fut.wait_for(std::chrono::milliseconds(curClusterTtl[index]));
-                switch (futStatus) {
-                    case std::future_status::ready: status += fut.get(); break;
-                    case std::future_status::timeout: status += CStatus("thread status timeout"); break;
-                    case std::future_status::deferred: status += CStatus("thread status deferred"); break;
-                    default: status += CStatus("thread status unknown");
-                }
-            }
-            index++;
-            CGRAPH_FUNCTION_CHECK_STATUS
-        }
-    }
-
-    CGRAPH_FUNCTION_END
-}
-
-
-CStatus GStaticEngine::afterRunCheck() {
-    CGRAPH_FUNCTION_BEGIN
-    /* 验证是否所有的内容均被执行过 */
-    if (run_element_size_ != total_element_size_) {
-        const std::string& errInfo = "run size = [" + std::to_string(run_element_size_)
-                                      + "], total size = [" + std::to_string(total_element_size_) + "] ...";
-        CGRAPH_RETURN_ERROR_STATUS("pipeline static run element size check failed, " + errInfo)
-    }
-
-    /* 需要验证每个cluster里的每个内容是否被执行过一次 */
-    for (GClusterArrRef clusterArr : para_cluster_arrs_) {
-        for (GClusterRef cluster : clusterArr) {
-            if (!cluster.isClusterDone()) {
-                CGRAPH_RETURN_ERROR_STATUS("pipeline done status check failed...");
+                auto fut = thread_pool_->commit([element] {
+                    return element->fatProcessor(CFunctionType::RUN);
+                }, element->binding_index_);
+                futures.emplace_back(std::move(fut));
             }
         }
+
+        for (GElementPtr macro : macros) {
+            status += macro->fatProcessor(CFunctionType::RUN);
+        }
+
+        for (auto& future : futures) {
+            status += future.get();
+        }
+        CGRAPH_FUNCTION_CHECK_STATUS
     }
 
     CGRAPH_FUNCTION_END

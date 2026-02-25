@@ -9,7 +9,7 @@
 #ifndef CGRAPH_MYNODE2_H
 #define CGRAPH_MYNODE2_H
 
-#include "../../src/CGraph.h"
+#include "CGraph.h"
 
 class MyNode2 : public CGraph::GNode {
 public:
@@ -17,11 +17,11 @@ public:
     // run 方法可以多次执行，且必须实现
     CStatus init() override {
         CStatus status;
-        CGraph::CGRAPH_ECHO("[%s], enter MyNode2 init function.", this->getName().c_str());
+        CGraph::CGRAPH_ECHO("[INIT] [%s], enter MyNode2 init function.", this->getName().c_str());
         return status;
     }
 
-    CStatus run () override {
+    CStatus run() override {
         CStatus status;
         CGraph::CGRAPH_ECHO("[%s], enter MyNode2 run function. Sleep for 2 second ... ", this->getName().c_str());
         CGRAPH_SLEEP_SECOND(2)
@@ -30,7 +30,7 @@ public:
 
     CStatus destroy() override {
         CStatus status;
-        CGraph::CGRAPH_ECHO("[%s], enter MyNode2 destroy function.", this->getName().c_str());
+        CGraph::CGRAPH_ECHO("[DESTROY] [%s], enter MyNode2 destroy function.", this->getName().c_str());
         return status;
     }
 };

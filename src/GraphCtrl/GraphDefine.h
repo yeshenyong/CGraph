@@ -18,8 +18,17 @@ static const char* CGRAPH_STR_NODE = "node";
 static const char* CGRAPH_STR_CLUSTER = "cluster";
 static const char* CGRAPH_STR_REGION = "region";
 static const char* CGRAPH_STR_CONDITION = "condition";
+static const char* CGRAPH_STR_MULTI_CONDITION = "multi_condition";
+static const char* CGRAPH_STR_SOME = "some";
+static const char* CGRAPH_STR_MUTABLE = "mutable";
 static const char* CGRAPH_STR_FUNCTION = "function";
 static const char* CGRAPH_STR_SINGLETON = "singleton";
+static const char* CGRAPH_STR_DAEMON = "daemon";
+static const char* CGRAPH_STR_ASPECT = "aspect";
+static const char* CGRAPH_STR_EVENT = "event";
+static const char* CGRAPH_STR_FENCE = "fence";
+static const char* CGRAPH_STR_COORDINATOR = "coordinator";
+static const char* CGRAPH_STR_STAGE = "stage";
 
 CGRAPH_NAMESPACE_END
 

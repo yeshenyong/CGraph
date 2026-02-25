@@ -9,8 +9,9 @@
 #ifndef CGRAPH_GPIPELINEFACTORY_H
 #define CGRAPH_GPIPELINEFACTORY_H
 
-#include <list>
 #include <mutex>
+#include <list>
+#include <map>
 
 #include "GPipeline.h"
 #include "GPipelineObject.h"
@@ -27,6 +28,7 @@ public:
 
     /**
      * 销毁一个pipeline信息
+     * @param pipeline
      * @return
      */
     static CStatus remove(GPipelinePtr pipeline);
@@ -37,7 +39,7 @@ public:
     static CStatus clear();
 
 private:
-    static GPipelinePtrList s_pipeline_list_;    // 记录所有的
+    static GPipelinePtrList s_pipeline_list_;    // 记录所有的 pipeline 信息
     static std::mutex s_lock_;
 };
 

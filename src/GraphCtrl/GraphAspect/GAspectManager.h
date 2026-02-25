@@ -17,98 +17,48 @@ CGRAPH_NAMESPACE_BEGIN
 
 class GAspectManager : public GAspectObject,
                        public GraphManager<GAspect> {
-public:
-    explicit GAspectManager() = default;
+protected:
+    explicit GAspectManager();
 
-    ~GAspectManager() override {
-        clear();
-    }
+    ~GAspectManager() override ;
 
     /**
      * 执行切面逻辑
-     */
-    CStatus reflect(const GAspectType& type, const CStatus& curStatus = CStatus()) {
-        CGRAPH_FUNCTION_BEGIN
-
-        for (GAspectPtr aspect : aspect_arr_) {
-            switch (type) {
-                /**
-                 * 仅针对Begin对应的内容，进行返回值判断
-                 * run()方法切面更容易被执行，故放在最前方判断
-                 */
-                case GAspectType::BEGIN_RUN : status = aspect->beginRun(); break;
-                case GAspectType::FINISH_RUN : aspect->finishRun(curStatus); break;
-                case GAspectType::BEGIN_INIT : status = aspect->beginInit(); break;
-                case GAspectType::FINISH_INIT : aspect->finishInit(curStatus); break;
-                case GAspectType::BEGIN_DESTROY : status = aspect->beginDestroy(); break;
-                case GAspectType::FINISH_DESTROY : aspect->finishDestroy(curStatus); break;
-                case GAspectType::BEGIN_CRASH : status = aspect->beginCrash(); break;
-                case GAspectType::FINISH_CRASH : aspect->finishCrash(curStatus); break;
-                default: status = CStatus("unknown aspect type");    // 超出预期范围，理论不存在的情况
-            }
-
-            CGRAPH_FUNCTION_CHECK_STATUS
-        }
-
-        CGRAPH_FUNCTION_END
-    }
-
-    /**
-     * 添加切面信息
-     * @param aspect
+     * @param type
+     * @param curStatus
      * @return
      */
-    CStatus add(GAspectPtr aspect) override {
-        CGRAPH_FUNCTION_BEGIN
-        CGRAPH_ASSERT_NOT_NULL(aspect)
+    CStatus reflect(const internal::GAspectType& type,
+                    const CStatus& curStatus = CStatus()) const;
 
-        aspect_arr_.emplace_back(aspect);
-        CGRAPH_FUNCTION_END
-    }
+    CStatus add(GAspectPtr aspect) final;
 
-    /**
-     * 设置name信息
-     * @param name
-     * @return
-     */
-    GAspectManager* setName(const std::string& name) override {
-        for (GAspectPtr aspect : aspect_arr_) {
-            CGRAPH_ASSERT_NOT_NULL_RETURN_NULL(aspect)
-            aspect->setName(name);
-        }
+    CSize getSize() const final;
 
-        return this;
-    }
+    CStatus clear() final;
 
     /**
-     * 获取切面个数信息
+     * 弹出去最后一个
      * @return
      */
-    CSize getSize() const override {
-        auto size = aspect_arr_.size();
-        return size;
-    }
+    CStatus popLast();
 
-    /**
-     * 清空切面信息
-     * @return
-     */
-    CStatus clear() final {
-        CGRAPH_FUNCTION_BEGIN
-        for (GAspectPtr aspect : aspect_arr_) {
-            CGRAPH_DELETE_PTR(aspect)
-        }
+    CVoidPtr setGParamManager(GParamManagerPtr pm) final;
 
-        aspect_arr_.clear();
-        CGRAPH_FUNCTION_END
-    }
+    CVoidPtr setGEventManager(GEventManagerPtr em) final;
+
+    CVoidPtr setBelong(GElement* belong);
 
     CGRAPH_NO_ALLOWED_COPY(GAspectManager)
 
 private:
-    GAspectPtrArr aspect_arr_;
+    GAspectPtrArr aspect_arr_ {};     // 存储aspect的容器
 
     friend class GElement;
+    friend class CAllocator;
+    friend class GElementManager;
+    friend class GStorage;
+    friend struct _GElementStorage;
 };
 
 using GAspectManagerPtr = GAspectManager *;

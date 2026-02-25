@@ -9,12 +9,12 @@
 #ifndef CGRAPH_MYMONITORDAEMON_H
 #define CGRAPH_MYMONITORDAEMON_H
 
-#include "../../src/CGraph.h"
+#include "CGraph.h"
 
 class MyMonitorDaemon : public CGraph::GDaemon {
 public:
     CVoid daemonTask(CGraph::GDaemonParamPtr param) override {
-        CGraph::CGRAPH_ECHO("----> [MyMonitorDaemon] this monitor is still running, monitor span is [%d] ms...",
+        CGraph::CGRAPH_ECHO("----> [MyMonitorDaemon] this monitor is still running, monitor span is [%ld] ms...",
                             getInterval());
     }
 };

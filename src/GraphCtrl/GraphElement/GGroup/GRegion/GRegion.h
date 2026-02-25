@@ -24,6 +24,12 @@ public:
      */
     GRegion* setGEngineType(GEngineType type);
 
+    /**
+     * 修剪冗余的连边信息
+     * @return
+     */
+    CSize trim();
+
 protected:
     explicit GRegion();
     ~GRegion() override;
@@ -32,9 +38,16 @@ protected:
     CStatus run() final;
     CStatus destroy() final;
 
-    CStatus addElement(GElementPtr element) final;
-
+private:
     CVoid dump(std::ostream& oss) final;
+
+    CBool isSerializable() const final;
+
+    CStatus addElementEx(GElementPtr element) final;
+
+    GElementPtr setThreadPoolEx(UThreadPoolPtr ptr) final;
+
+    CBool isSeparate(GElementCPtr a, GElementCPtr b) const final;
 
 private:
     GElementManagerPtr manager_ = nullptr;    // region 内部通过 manager来管理其中的 element 信息
@@ -42,7 +55,9 @@ private:
     CGRAPH_NO_ALLOWED_COPY(GRegion)
 
     friend class GPipeline;
-    friend class UAllocator;
+    friend class CAllocator;
+    friend class GStorageFactory;
+    friend class GTrimOptimizer;
 };
 
 using GRegionPtr = GRegion *;

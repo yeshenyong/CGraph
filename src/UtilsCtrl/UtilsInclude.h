@@ -10,14 +10,15 @@
 #define CGRAPH_UTILSINCLUDE_H
 
 #include "UtilsDefine.h"
-#include "UAllocator.h"
 #include "ThreadPool/UThreadPoolInclude.h"
 #include "Singleton/USingleton.h"
 #include "Lru/ULru.h"
-#include "Trie/UTrie.h"
-#include "Timer/UTimer.h"
+#include "Timer/UTimerInclude.h"
 #include "Distance/UDistanceInclude.h"
 #include "Random/URandom.h"
-#include "SerialUniqueArray/USerialUniqueArray.h"
+#include "Container/UContainerInclude.h"
+    #if __cplusplus >= 201703L
+#include "Reflection/UReflectionInclude.h"
+    #endif
 
 #endif //CGRAPH_UTILSINCLUDE_H

@@ -9,7 +9,7 @@
 #ifndef CGRAPH_MYPUBMESSAGENODE_H
 #define CGRAPH_MYPUBMESSAGENODE_H
 
-#include "../../src/CGraph.h"
+#include "CGraph.h"
 #include "../MyParams/MyMessageParam.h"
 
 class MyPubMessageNode : public CGraph::GNode {
@@ -23,10 +23,10 @@ public:
     }
 
     CStatus run() override {
-        MyMessageParam mp;    // 创建一个消息，并且发送出去
-        mp.num = (num_++) * 100;
-        mp.info = "this is a test info, num = " + std::to_string(mp.num);
-        CStatus status = CGRAPH_PUB_MPARAM(MyMessageParam, "pub-sub", mp);
+        std::shared_ptr<MyMessageParam> mp(new MyMessageParam());    // 创建一个消息，并且发送出去
+        mp->num = (num_++) * 100;
+        mp->info = "this is a test info, num = " + std::to_string(mp->num);
+        CStatus status = CGRAPH_PUB_MPARAM(MyMessageParam, "pub-sub", mp, CGraph::GMessagePushStrategy::WAIT);
         return status;
     }
 

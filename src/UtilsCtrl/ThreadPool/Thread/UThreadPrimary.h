@@ -9,6 +9,9 @@
 #ifndef CGRAPH_UTHREADPRIMARY_H
 #define CGRAPH_UTHREADPRIMARY_H
 
+#include <vector>
+#include <mutex>
+
 #include "UThreadBase.h"
 
 CGRAPH_NAMESPACE_BEGIN
@@ -25,9 +28,11 @@ protected:
     CStatus init() override {
         CGRAPH_FUNCTION_BEGIN
         CGRAPH_ASSERT_INIT(false)
+        CGRAPH_ASSERT_NOT_NULL(config_)
 
         is_init_ = true;
-        thread_ = std::move(std::thread(&UThreadPrimary::run, this));
+        buildStealTargets();
+        thread_ = std::thread(&UThreadPrimary::run, this);
         setSchedParam();
         setAffinity(index_);
         CGRAPH_FUNCTION_END
@@ -41,15 +46,13 @@ protected:
      * @param poolThreads
      * @param config
      */
-    CStatus setThreadPoolInfo(int index,
+    CStatus setThreadPoolInfo(const int index,
                               UAtomicQueue<UTask>* poolTaskQueue,
                               std::vector<UThreadPrimary *>* poolThreads,
-                              UThreadPoolConfigPtr config) {
+                              const UThreadPoolConfigPtr config) {
         CGRAPH_FUNCTION_BEGIN
         CGRAPH_ASSERT_INIT(false)    // 初始化之前，设置参数
-        CGRAPH_ASSERT_NOT_NULL(poolTaskQueue)
-        CGRAPH_ASSERT_NOT_NULL(poolThreads)
-        CGRAPH_ASSERT_NOT_NULL(config)
+        CGRAPH_ASSERT_NOT_NULL(poolTaskQueue, poolThreads, config)
 
         this->index_ = index;
         this->pool_task_queue_ = poolTaskQueue;
@@ -63,7 +66,7 @@ protected:
      * 线程执行函数
      * @return
      */
-    CStatus run() override {
+    CStatus run() final {
         CGRAPH_FUNCTION_BEGIN
         CGRAPH_ASSERT_INIT(true)
         CGRAPH_ASSERT_NOT_NULL(pool_threads_)
@@ -74,34 +77,79 @@ protected:
          * 理论不会走到这个判断逻辑里面
          */
         if (std::any_of(pool_threads_->begin(), pool_threads_->end(),
-                        [](UThreadPrimary* thd) {
+                        [](const UThreadPrimary* thd) {
                             return nullptr == thd;
                         })) {
             CGRAPH_RETURN_ERROR_STATUS("primary thread is null")
         }
 
-        status = loopProcess();
+        loopProcess();
         CGRAPH_FUNCTION_END
     }
 
 
     CVoid processTask() override {
         UTask task;
-        if (popTask(task) || popPoolTask(task) || stealTask(task)) {
+        if (popTask(task) || stealTask(task) || popPoolTask(task)) {
             runTask(task);
         } else {
-            std::this_thread::yield();
+            fatWait();
         }
     }
 
 
     CVoid processTasks() override {
         UTaskArr tasks;
-        if (popTask(tasks) || popPoolTask(tasks) || stealTask(tasks)) {
+        if (popTask(tasks) || stealTask(tasks) || popPoolTask(tasks)) {
             // 尝试从主线程中获取/盗取批量task，如果成功，则依次执行
             runTasks(tasks);
         } else {
-            std::this_thread::yield();
+            fatWait();
+        }
+    }
+
+
+    /**
+     * 如果总是进入无task的状态，则开始休眠
+     * 休眠一定时间后，然后恢复执行状态，避免出现异常情况导致无法唤醒
+     */
+    CVoid fatWait() {
+        cur_empty_epoch_++;
+        CGRAPH_YIELD();
+        if (cur_empty_epoch_ >= config_->primary_thread_busy_epoch_) {
+            CGRAPH_UNIQUE_LOCK lk(mutex_);
+            cv_.wait_for(lk, std::chrono::milliseconds(config_->primary_thread_empty_interval_));
+            cur_empty_epoch_ = 0;
+        }
+    }
+
+
+    /**
+     * 依次push到队列里。如果失败，则yield，然后重新push
+     * @param task
+     * @return
+     */
+    CVoid pushTask(UTask&& task) {
+        while (!wsq_.tryPush(std::move(task))) {
+            CGRAPH_YIELD();
+        }
+        cur_empty_epoch_ = 0;
+        cv_.notify_one();
+    }
+
+
+    /**
+     * 写入 task信息，是否上锁由
+     * @param task
+     * @param enable 确认是否有
+     * @param lockable true 的时候需要上锁，false 的时候会解锁
+     * @return
+     */
+    CVoid pushTask(UTask&& task, const CBool enable, const CBool lockable) {
+        wsq_.push(std::move(task), enable, lockable);
+        if (enable && !lockable) {
+            cur_empty_epoch_ = 0;
+            cv_.notify_one();
         }
     }
 
@@ -111,8 +159,8 @@ protected:
      * @param task
      * @return
      */
-    bool popTask(UTaskRef task) {
-        return work_stealing_queue_.tryPop(task);
+    CBool popTask(UTaskRef task) {
+        return wsq_.tryPop(task);
     }
 
 
@@ -121,8 +169,8 @@ protected:
      * @param tasks
      * @return
      */
-    bool popTask(UTaskArrRef tasks) {
-        return work_stealing_queue_.tryPop(tasks, config_->max_local_batch_size_);
+    CBool popTask(UTaskArrRef tasks) {
+        return wsq_.tryPop(tasks, config_->max_local_batch_size_);
     }
 
 
@@ -131,8 +179,8 @@ protected:
      * @param task
      * @return
      */
-    bool stealTask(UTaskRef task) {
-        if (unlikely(pool_threads_->size() < config_->default_thread_size_)) {
+    CBool stealTask(UTaskRef task) const {
+        if (unlikely(pool_threads_->size() < static_cast<CSize>(config_->default_thread_size_))) {
             /**
              * 线程池还未初始化完毕的时候，无法进行steal。
              * 确保程序安全运行。
@@ -140,24 +188,20 @@ protected:
             return false;
         }
 
-        /**
-         * 窃取的时候，仅从相邻的primary线程中窃取
-         * 待窃取相邻的数量，不能超过默认primary线程数
-         */
-        int range = config_->calcStealRange();
-        for (int i = 0; i < range; i++) {
+        CBool result = false;
+        for (const auto target : steal_targets_) {
             /**
             * 从线程中周围的thread中，窃取任务。
             * 如果成功，则返回true，并且执行任务。
             */
-            int curIndex = (index_ + i + 1) % config_->default_thread_size_;
-            if (nullptr != (*pool_threads_)[curIndex]
-                && ((*pool_threads_)[curIndex])->work_stealing_queue_.trySteal(task)) {
-                return true;
+            if (likely((*pool_threads_)[target])
+                && ((*pool_threads_)[target])->wsq_.trySteal(task)) {
+                result = true;
+                break;
             }
         }
 
-        return false;
+        return result;
     }
 
 
@@ -166,30 +210,53 @@ protected:
      * @param tasks
      * @return
      */
-    bool stealTask(UTaskArrRef tasks) {
-        if (unlikely(pool_threads_->size() < config_->default_thread_size_)) {
+    CBool stealTask(UTaskArrRef tasks) const {
+        if (unlikely(pool_threads_->size() != static_cast<CSize>(config_->default_thread_size_))) {
             return false;
         }
 
-        int range = config_->calcStealRange();
-        for (int i = 0; i < range; i++) {
-            int curIndex = (index_ + i + 1) % config_->default_thread_size_;
-            if (nullptr != (*pool_threads_)[curIndex]
-                && ((*pool_threads_)[curIndex])->work_stealing_queue_.trySteal(tasks, config_->max_steal_batch_size_)) {
-                return true;
+        CBool result = false;
+        for (const auto target : steal_targets_) {
+            if (likely((*pool_threads_)[target])) {
+                result = ((*pool_threads_)[target])->wsq_.trySteal(tasks, config_->max_steal_batch_size_);
+                if (result) {
+                    /**
+                     * 在这里，我们对模型进行了简化。实现的思路是：
+                     * 尝试从邻居主线程中，获取 x(=max_steal_batch_size_) 个task，
+                     * 如果从某一个邻居中，获取了 y(<=x) 个task，则也终止steal的流程
+                     * 且如果如果有一次批量steal成功，就认定成功
+                     */
+                    break;
+                }
             }
         }
 
-        return false;
+        return result;
+    }
+
+
+    /**
+     * 构造 steal 范围的 target，避免每次盗取的时候，重复计算
+     * @return
+     */
+    CVoid buildStealTargets() {
+        steal_targets_.clear();
+        for (int i = 0; i < config_->calcStealRange(); i++) {
+            auto target = (index_ + i + 1) % config_->default_thread_size_;
+            steal_targets_.push_back(target);
+        }
+        steal_targets_.shrink_to_fit();
     }
 
 private:
-    int index_;                                                    // 线程index
-    UWorkStealingQueue work_stealing_queue_;                       // 内部队列信息
-    std::vector<UThreadPrimary *>* pool_threads_;                  // 用于存放线程池中的线程信息
+    CInt index_ {0};                                                  // 线程index
+    CInt cur_empty_epoch_ {0};                                        // 当前空转的轮数信息
+    UWorkStealingQueue<UTask> wsq_ {};                                // 内部队列信息
+    std::vector<UThreadPrimary *>* pool_threads_ {};                  // 用于存放线程池中的线程信息
+    std::vector<CInt> steal_targets_ {};                              // 被偷的目标信息
 
     friend class UThreadPool;
-    friend class UAllocator;
+    friend class CAllocator;
 };
 
 using UThreadPrimaryPtr = UThreadPrimary *;

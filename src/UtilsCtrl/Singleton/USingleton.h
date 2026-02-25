@@ -9,8 +9,8 @@
 #ifndef CGRAPH_USINGLETON_H
 #define CGRAPH_USINGLETON_H
 
-#include "../UtilsObject.h"
 #include "USingletonDefine.h"
+#include "../UtilsObject.h"
 
 CGRAPH_NAMESPACE_BEGIN
 
@@ -19,7 +19,7 @@ template<typename T,
         CBool autoInit = false>
 class USingleton : public UtilsObject {
 public:
-    explicit USingleton() {
+    explicit USingleton() noexcept {
         if (USingletonType::HUNGRY == type || autoInit) {
             /* 如果是饥汉模式，则直接构造 */
             create();
@@ -71,7 +71,7 @@ protected:
      * @return
      */
     CVoid create() {
-        if (nullptr == handle_) {
+        if (unlikely(nullptr == handle_)) {
             CGRAPH_LOCK_GUARD lock(lock_);
             if (nullptr == handle_) {
                 handle_ = CGRAPH_SAFE_MALLOC_COBJECT(T)
@@ -90,8 +90,10 @@ protected:
         CGRAPH_FUNCTION_END
     }
 
+    CGRAPH_NO_ALLOWED_COPY(USingleton);
+
 private:
-    T* handle_ { nullptr };
+    T* handle_ { nullptr };             // 对应的单例句柄信息
     std::mutex lock_;
 };
 

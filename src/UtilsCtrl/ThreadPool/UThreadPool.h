@@ -14,7 +14,6 @@
 #include <map>
 #include <future>
 #include <thread>
-#include <algorithm>
 #include <memory>
 #include <functional>
 
@@ -50,6 +49,12 @@ public:
     CStatus setConfig(const UThreadPoolConfig &config);
 
     /**
+     * 获取线程池配置信息
+     * @return
+     */
+    UThreadPoolConfig getConfig() const;
+
+    /**
      * 开启所有的线程信息
      * @return
      */
@@ -68,6 +73,19 @@ public:
     -> std::future<decltype(std::declval<FunctionType>()())>;
 
     /**
+     * 向特定的线程id中，提交任务信息
+     * @tparam FunctionType
+     * @param func
+     * @param tid 线程id。如果超出主线程个数范围，则默认写入pool的通用队列中
+     * @param enable 是否启用上锁/解锁功能
+     * @param lockable 上锁(true) / 解锁(false)
+     * @return
+     */
+    template<typename FunctionType>
+    auto commitWithTid(const FunctionType& func, CIndex tid, CBool enable, CBool lockable)
+    -> std::future<decltype(std::declval<FunctionType>()())>;
+
+    /**
      * 根据优先级，执行任务
      * @tparam FunctionType
      * @param func
@@ -78,7 +96,29 @@ public:
     template<typename FunctionType>
     auto commitWithPriority(const FunctionType& func,
                             int priority)
-    -> std::future<decltype(std::declval<FunctionType>()())>;;
+    -> std::future<decltype(std::declval<FunctionType>()())>;
+
+    /**
+     * 异步执行任务
+     * @tparam FunctionType
+     * @param task
+     * @param index
+     */
+    template<typename FunctionType>
+    CVoid execute(FunctionType&& task,
+                  CIndex index = CGRAPH_DEFAULT_TASK_STRATEGY);
+
+    /**
+     * 异步写入特定thread id，执行信息
+     * @tparam FunctionType
+     * @param task
+     * @param tid
+     * @param enable
+     * @param lockable
+     * @return
+     */
+    template<typename FunctionType>
+    CVoid executeWithTid(FunctionType&& task, CIndex tid, CBool enable, CBool lockable);
 
     /**
      * 执行任务组信息
@@ -92,7 +132,7 @@ public:
 
     /**
      * 针对单个任务的情况，复用任务组信息，实现单个任务直接执行
-     * @param task
+     * @param func
      * @param ttl
      * @param onFinished
      * @return
@@ -102,12 +142,12 @@ public:
                    CGRAPH_CALLBACK_CONST_FUNCTION_REF onFinished = nullptr);
 
     /**
-     * 获取根据线程id信息，获取线程num信息
+     * 获取根据线程id信息，获取线程index信息
      * @param tid
      * @return
      * @notice 辅助线程返回-1
      */
-    CIndex getThreadNum(CSize tid);
+    CIndex getThreadIndex(CSize tid);
 
     /**
      * 释放所有的线程信息
@@ -121,6 +161,25 @@ public:
      */
     CBool isInit() const;
 
+    /**
+     * 生成辅助线程。内部确保辅助线程数量不超过设定参数
+     * @param size
+     * @return
+     */
+    CStatus createSecondaryThread(CInt size);
+
+    /**
+     * 删除辅助线程
+     * @param size
+     * @return
+     */
+    CStatus releaseSecondaryThread(CInt size);
+
+    /**
+     * 通知所有thread 开启
+     * @return
+     */
+    CVoid wakeupAllThread() const;
 
 protected:
     /**
@@ -129,13 +188,6 @@ protected:
      * @return
      */
     virtual CIndex dispatch(CIndex origIndex);
-
-    /**
-     * 生成辅助线程。内部确保辅助线程数量不超过设定参数
-     * @param size
-     * @return
-     */
-    CStatus createSecondaryThread(CInt size);
 
     /**
      * 监控线程执行函数，主要是判断是否需要增加线程，或销毁线程
@@ -148,7 +200,6 @@ protected:
 private:
     CBool is_init_ { false };                                                       // 是否初始化
     CInt cur_index_ = 0;                                                            // 记录放入的线程数
-    CULong input_task_num_ = 0;                                                     // 放入的任务的个数
     UAtomicQueue<UTask> task_queue_;                                                // 用于存放普通任务
     UAtomicPriorityQueue<UTask> priority_task_queue_;                               // 运行时间较长的任务队列，仅在辅助线程中执行
     std::vector<UThreadPrimaryPtr> primary_threads_;                                // 记录所有的主线程
@@ -156,6 +207,7 @@ private:
     UThreadPoolConfig config_;                                                      // 线程池设置值
     std::thread monitor_thread_;                                                    // 监控线程
     std::map<CSize, int> thread_record_map_;                                        // 线程记录的信息
+    std::mutex st_mutex_;                                                           // 辅助线程发生变动的时候，加的mutex信息
 };
 
 using UThreadPoolPtr = UThreadPool *;

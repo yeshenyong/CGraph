@@ -51,16 +51,15 @@ public:
 
     /**
      * 获取所有的 GParam keys 信息
-     * @param keys
      * @return
      */
-    CStatus getKeys(std::vector<std::string>& keys);
+    std::vector<std::string> getKeys();
 
 protected:
     explicit GParamManager();
     ~GParamManager() override;
-    CStatus init() override;
-    CStatus destroy() override;
+    CStatus init() final;
+    CStatus destroy() final;
 
     CStatus clear() final;
 
@@ -84,7 +83,15 @@ private:
     std::mutex mutex_;                                                // 创建param的时候上锁
 
     friend class GPipeline;
-    friend class UAllocator;
+    friend class CAllocator;
+    friend class GStorage;
+
+public:
+    /// 为 python 版本设定的函数，cpp 的童鞋不需要使用
+    CStatus __create_4py(GParamPtr param, const std::string& key);
+    GParamPtr __get_4py(const std::string& key);
+    CStatus __remove_4py(const std::string& key);
+    CBool __has_4py(const std::string& key);
 };
 
 using GParamManagerPtr = GParamManager *;
@@ -92,6 +99,5 @@ using GParamManagerPtr = GParamManager *;
 CGRAPH_NAMESPACE_END
 
 #include "GParamManager.inl"
-
 
 #endif //CGRAPH_GPARAMMANAGER_H

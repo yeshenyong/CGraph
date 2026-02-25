@@ -16,20 +16,11 @@ GCondition::GCondition() {
 }
 
 
-CStatus GCondition::addElement(GElementPtr element) {
-    CGRAPH_FUNCTION_BEGIN
-    CGRAPH_ASSERT_NOT_NULL(element)
-
-    this->group_elements_arr_.emplace_back(element);
-    CGRAPH_FUNCTION_END
-}
-
-
 CStatus GCondition::run() {
     CGRAPH_FUNCTION_BEGIN
 
     CIndex index = this->choose();
-    if (GROUP_LAST_ELEMENT_INDEX == index
+    if (internal::CGRAPH_CONDITION_LAST_INDEX == index
         && !this->group_elements_arr_.empty()) {
         // 如果返回-1，则直接执行最后一个条件（模仿default功能）
         auto element = group_elements_arr_.back();
@@ -44,22 +35,17 @@ CStatus GCondition::run() {
 }
 
 
-CSize GCondition::getRange() const {
-    return group_elements_arr_.size();
-}
-
-
 CVoid GCondition::dump(std::ostream& oss) {
     dumpElement(oss);
     dumpGroupLabelBegin(oss);
     oss << 'p' << this << "[shape=diamond];\n";
     oss << "color=blue;\n";
 
-    for (auto i = 0; i < group_elements_arr_.size(); ++i) {
+    for (CSize i = 0; i < group_elements_arr_.size(); ++i) {
         const auto& cur = group_elements_arr_[i];
         cur->dump(oss);
 
-        std::string label = "[label=\"" + std::to_string(i) + "\"]";
+        const std::string& label = "[label=\"" + std::to_string(i) + "\"]";
         dumpEdge(oss, this, cur, label);
     }
 
@@ -68,6 +54,11 @@ CVoid GCondition::dump(std::ostream& oss) {
     for (const auto& element : run_before_) {
         dumpEdge(oss, this, element);
     }
+}
+
+
+CBool GCondition::isSeparate(GElementCPtr a, GElementCPtr b) const {
+    return true;
 }
 
 CGRAPH_NAMESPACE_END

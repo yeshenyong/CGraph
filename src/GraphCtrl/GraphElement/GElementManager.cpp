@@ -7,12 +7,9 @@
 ***************************/
 
 #include "GElementManager.h"
+#include "_GOptimizer/GOptimizerInclude.h"
 
 CGRAPH_NAMESPACE_BEGIN
-
-GElementManager::GElementManager() {
-    engine_ = nullptr;
-}
 
 GElementManager::~GElementManager() {
     /**
@@ -26,7 +23,6 @@ GElementManager::~GElementManager() {
 CStatus GElementManager::init() {
     CGRAPH_FUNCTION_BEGIN
 
-    /** 首先判定，注册的element全部不为空 */
     for (auto element : manager_elements_) {
         CGRAPH_ASSERT_NOT_NULL(element)
     }
@@ -60,12 +56,8 @@ CStatus GElementManager::destroy() {
 
 CStatus GElementManager::run() {
     CGRAPH_FUNCTION_BEGIN
-    CGRAPH_ASSERT_NOT_NULL(engine_)
 
     status = engine_->run();    // 通过引擎来执行全部的逻辑
-    CGRAPH_FUNCTION_CHECK_STATUS
-
-    status = engine_->afterRunCheck();
     CGRAPH_FUNCTION_END
 }
 
@@ -75,7 +67,6 @@ CStatus GElementManager::add(GElementPtr element) {
     CGRAPH_ASSERT_NOT_NULL(element)
 
     this->manager_elements_.emplace(element);
-
     CGRAPH_FUNCTION_END
 }
 
@@ -100,21 +91,11 @@ CStatus GElementManager::remove(GElementPtr element) {
 
 CStatus GElementManager::clear() {
     CGRAPH_FUNCTION_BEGIN
-
-    for (auto element : manager_elements_) {
+    for (auto* element : manager_elements_) {
         CGRAPH_DELETE_PTR(element)
     }
-
     manager_elements_.clear();
     CGRAPH_FUNCTION_END
-}
-
-
-GElementManager* GElementManager::setScheduleStrategy(int strategy) {
-    CGRAPH_ASSERT_NOT_NULL_RETURN_NULL(engine_)
-
-    engine_->schedule_strategy_ = strategy;
-    return this;
 }
 
 
@@ -129,14 +110,77 @@ CStatus GElementManager::initEngine() {
     CGRAPH_DELETE_PTR(engine_)
 
     switch (engine_type_) {
-        case GEngineType::STATIC : engine_ = CGRAPH_SAFE_MALLOC_COBJECT(GStaticEngine) break;
         case GEngineType::DYNAMIC : engine_ = CGRAPH_SAFE_MALLOC_COBJECT(GDynamicEngine) break;
-        default: status = CStatus("unknown engine type");
+        case GEngineType::TOPO: engine_ = CGRAPH_SAFE_MALLOC_COBJECT(GTopoEngine) break;
+        case GEngineType::STATIC: engine_ = CGRAPH_SAFE_MALLOC_COBJECT(GStaticEngine) break;
+        default: CGRAPH_RETURN_ERROR_STATUS("unknown engine type")
     }
-    CGRAPH_FUNCTION_CHECK_STATUS
 
     engine_->thread_pool_ = thread_pool_;
     status = engine_->setup(manager_elements_);
+    CGRAPH_FUNCTION_END
+}
+
+
+GElementManagerPtr GElementManager::setThreadPool(UThreadPoolPtr ptr) {
+    CGRAPH_ASSERT_NOT_NULL_THROW_ERROR(ptr)
+    this->thread_pool_ = ptr;
+    return this;
+}
+
+
+CSize GElementManager::calcMaxParaSize() {
+    CGRAPH_THROW_EXCEPTION_BY_CONDITION(!GMaxParaOptimizer::match(manager_elements_),
+                                        "cannot calculate max parallel size within groups")
+    return GMaxParaOptimizer::getMaxParaSize(manager_elements_);
+}
+
+
+CBool GElementManager::checkSerializable() {
+    if (engine_type_ != GEngineType::DYNAMIC) {
+        return false;    // 目前仅支持动态引擎的执行方式
+    }
+
+    /**
+     * 判定思路：
+     * 1. 内部的element，均为可串行执行的
+     * 2. 当前element，不超过1个前驱或者后继
+     * 3. 有且仅有一个起点，一个终点
+     * 4. 有超时逻辑
+     */
+    int frontSize = 0, tailSize = 0;
+    for (auto& cur : manager_elements_) {
+        if (!cur->isSerializable()
+            || cur->run_before_.size() > 1
+            || cur->dependence_.size() > 1
+            || cur->isAsync()) {
+            return false;
+        }
+
+        if (cur->dependence_.empty()) {
+            frontSize++;
+        }
+        if (cur->run_before_.empty()) {
+            tailSize++;
+        }
+    }
+
+    return (1 == frontSize) && (1 == tailSize);
+}
+
+
+CSize GElementManager::trim() {
+    return GTrimOptimizer::trim(manager_elements_);
+}
+
+
+CStatus GElementManager::process(const GSortedGElementPtrSet& elements) {
+    CGRAPH_FUNCTION_BEGIN
+    CGRAPH_ASSERT_NOT_NULL(engine_)
+
+    // 主要是给 mutable 使用
+    status += engine_->setup(elements);
+    status += run();
     CGRAPH_FUNCTION_END
 }
 

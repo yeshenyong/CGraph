@@ -12,8 +12,10 @@ CGRAPH_NAMESPACE_BEGIN
 
 CStatus GDaemon::init() {
     CGRAPH_FUNCTION_BEGIN
-    timer_.start(interval_, [&] {
-        this->daemonTask(param_);
+    timer_.start(interval_, [this] {
+        daemonTask(param_);
+    }, [this] {
+        return modify(param_);
     });
     CGRAPH_FUNCTION_END
 }
@@ -28,6 +30,16 @@ CStatus GDaemon::destroy() {
 
 CMSec GDaemon::getInterval() const {
     return interval_;
+}
+
+
+CMSec GDaemon::modify(GDaemonParamPtr param) {
+    return 0;
+}
+
+
+CMSec GDaemon::__getInterval_4py() const {
+    return getInterval();
 }
 
 CGRAPH_NAMESPACE_END

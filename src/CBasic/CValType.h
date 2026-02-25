@@ -9,28 +9,34 @@
 #ifndef CGRAPH_CVALTYPE_H
 #define CGRAPH_CVALTYPE_H
 
+#include "CBasicDefine.h"
 #include "CStatus.h"
 #include "CException.h"
 
-using CChar = CGraph::CCHAR;
-using CUint = CGraph::CUINT;
-using CSec = CGraph::CUINT;            // 表示秒信息, for second
-using CMSec = CGraph::CUINT;           // 表示毫秒信息, for millisecond
-using CSize = CGraph::CSIZE;
-using CVoid = CGraph::CVOID;
-using CVoidPtr = CGraph::CVOID *;
-using CInt = CGraph::CINT;
-using CLevel = CGraph::CINT;
-using CLong = CGraph::CLONG;
-using CULong = CGraph::CULONG;
-using CBool = CGraph::CBOOL;
-using CIndex = CGraph::CINT;            // 表示标识信息，可以为负数
-using CFloat = CGraph::CFLOAT;
-using CDouble = CGraph::CDOUBLE;
-using CConStr = CGraph::CCONSTR;    // 表示 const char*
-using CBigBool = CGraph::CBIGBOOL;
+using CChar = CGraph::internal::CCHAR;
+using CCharPtr = CGraph::internal::CCHAR *;
+using CUChar = CGraph::internal::CUCHAR;
+using CUCharPtr = CGraph::internal::CUCHAR *;
+using CUInt = CGraph::internal::CUINT;
+using CSize = CGraph::internal::CSIZE;
+using CVoid = CGraph::internal::CVOID;
+using CVoidPtr = CGraph::internal::CVOID *;
+using CInt = CGraph::internal::CINT;
+using CLong = CGraph::internal::CLONG;
+using CULong = CGraph::internal::CULONG;
+using CBool = CGraph::internal::CBOOL;
+using CIndex = CGraph::internal::CINT;                // 表示标识信息，可以为负数
+using CFloat = CGraph::internal::CFLOAT;
+using CDouble = CGraph::internal::CDOUBLE;
+using CConStr = CGraph::internal::CCONSTR;             // 表示 const char*
+using CBigBool = CGraph::internal::CBIGBOOL;
 
-using CStatus = CGraph::CSTATUS;
-using CException = CGraph::CEXCEPTION;
+using CLevel = CGraph::internal::CINT;
+using CSec = CGraph::internal::CLONG;                  // 表示秒信息, for second
+using CMSec = CGraph::internal::CLONG;                 // 表示毫秒信息, for millisecond
+using CFMSec = CGraph::internal::CDOUBLE;              // 表示毫秒信息，包含小数点信息
+
+using CStatus = CGraph::internal::CSTATUS;
+using CException = CGraph::internal::CEXCEPTION;
 
 #endif //CGRAPH_CVALTYPE_H

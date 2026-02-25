@@ -11,53 +11,46 @@
 
 #include "GElement.h"
 #include "GElementSorter.h"
-#include "GGroup/GCluster/GCluster.h"
 #include "_GEngine/GEngineInclude.h"
 
 CGRAPH_NAMESPACE_BEGIN
 
-class GElementManager : public GElementObject, public GraphManager<GElement> {
+class GElementManager : public GElementObject,
+                        public GraphManager<GElement> {
 protected:
-    explicit GElementManager();
+    explicit GElementManager() = default;
     ~GElementManager() override;
     CGRAPH_NO_ALLOWED_COPY(GElementManager);
 
-    CStatus init() override;
-    CStatus run() override;
-    CStatus destroy() override;
+    CStatus init() final;
+    CStatus run() final;
+    CStatus destroy() final;
 
     /**
      * 添加一个元素信息
      * @param element
      * @return
      */
-    CStatus add(GElementPtr element) override;
+    CStatus add(GElementPtr element) final;
 
     /**
      * 删除传入元素
      * @param element
      */
-    CStatus remove(GElementPtr element) override;
+    CStatus remove(GElementPtr element) final;
 
     /**
      * 查找传入元素
      * @param element
      * @return
      */
-    CBool find(GElementPtr element) const override;
+    CBool find(GElementPtr element) const final;
 
     /**
      * 清空信息
      * @return
      */
     CStatus clear() final;
-
-    /**
-     * 设置调度策略
-     * @param type
-     * @return
-     */
-    GElementManager* setScheduleStrategy(int strategy);
 
     /**
      * 设置图引擎运行模式
@@ -78,24 +71,49 @@ protected:
      * @param ptr
      * @return
      */
-    GElementManager* setThreadPool(UThreadPoolPtr ptr) {
-        CGRAPH_ASSERT_NOT_NULL_RETURN_NULL(ptr)
-        this->thread_pool_ = ptr;
-        return this;
-    }
+    GElementManager* setThreadPool(UThreadPoolPtr ptr);
+
+    /**
+     * 获取最大的并发数
+     * @return
+     */
+    CSize calcMaxParaSize();
+
+    /**
+     * 查看是否可以串行执行
+     * @return
+     */
+    CBool checkSerializable();
+
+    /**
+     * 剪裁多余的连边信息
+     * @return
+     */
+    CSize trim();
+
+    /**
+     * 加入数据，并且执行
+     * @param elements
+     * @return
+     */
+    CStatus process(const GSortedGElementPtrSet& elements);
 
 private:
     GSortedGElementPtrSet manager_elements_;                    // 保存节点信息的内容
-    GEnginePtr engine_ = nullptr;                               // 执行引擎
-    GEngineType engine_type_ = GEngineType::STATIC;             // 引擎执行方式
-    UThreadPoolPtr thread_pool_ = nullptr;                      // 线程池
+    GEnginePtr engine_ { nullptr };                             // 执行引擎
+    GEngineType engine_type_ { GEngineType::DYNAMIC };          // 引擎执行方式
+    UThreadPoolPtr thread_pool_ { nullptr };                    // 线程池
 
     friend class GPipeline;
     friend class GRegion;
-    friend class UAllocator;
+    friend class GMutable;
+    friend class GPerf;
+    friend class GElementRepository;
+    friend class CAllocator;
 };
 
 using GElementManagerPtr = GElementManager *;
+using GElementManagerCPtr = const GElementManagerPtr;
 
 CGRAPH_NAMESPACE_END
 

@@ -21,26 +21,25 @@ protected:
 
     ~GDaemonManager() override;
 
-    GDaemonManager* setInterval(CMSec interval) override;
+    CStatus init() final;
 
-    CStatus init() override;
+    CStatus destroy() final;
 
-    CStatus destroy() override;
+    CStatus add(GDaemonPtr daemon) final;
 
-    CStatus add(GDaemonPtr daemon) override;
-
-    CStatus remove(GDaemonPtr daemon) override;
+    CStatus remove(GDaemonPtr daemon) final;
 
     CStatus clear() final;
 
-    CSize getSize() const override;
+    CSize getSize() const final;
 
     friend class GPipeline;
-    friend class UAllocator;
+    friend class CAllocator;
+    friend class GStorage;
     CGRAPH_NO_ALLOWED_COPY(GDaemonManager)
 
 private:
-    GDaemonSet daemons_;                    // daemon信息集合
+    GDaemonSet daemons_ {};                    // daemon信息集合
 };
 
 using GDaemonManagerPtr = GDaemonManager *;

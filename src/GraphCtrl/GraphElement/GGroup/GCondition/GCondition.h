@@ -25,20 +25,15 @@ protected:
      */
     virtual CIndex choose() = 0;
 
-    /**
-     * 获取当前condition组内部元素的个数
-     * @return
-     */
-    CSize getRange() const;
-
+private:
     CVoid dump(std::ostream& oss) final;
 
-private:
     CStatus run() override;
 
-    CStatus addElement(GElementPtr element) override;
+    CBool isSeparate(GElementCPtr a, GElementCPtr b) const override;
 
     friend class GPipeline;
+    friend class GStorageFactory;
 };
 
 using GConditionPtr = GCondition *;

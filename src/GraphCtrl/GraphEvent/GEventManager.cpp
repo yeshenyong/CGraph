@@ -12,31 +12,28 @@ CGRAPH_NAMESPACE_BEGIN
 
 CStatus GEventManager::init() {
     CGRAPH_FUNCTION_BEGIN
-    for (auto iter : events_map_) {
-        status += (iter.second)->init();
+    for (auto& iter : events_map_) {
+        // fatInit 中包含了init()，和部分其他逻辑
+        auto event = iter.second;
+        event->setGParamManager(param_manager_);
+        status += event->fatInit();
     }
-    CGRAPH_FUNCTION_CHECK_STATUS
-
-    is_init_ = true;
     CGRAPH_FUNCTION_END
 }
 
 
 CStatus GEventManager::destroy() {
     CGRAPH_FUNCTION_BEGIN
-    for (auto iter : events_map_) {
-        status += (iter.second)->destroy();
+    for (auto& iter : events_map_) {
+        status += (iter.second)->fatDestroy();
     }
-    CGRAPH_FUNCTION_CHECK_STATUS
-
-    is_init_ = false;
     CGRAPH_FUNCTION_END
 }
 
 
 CStatus GEventManager::clear() {
     CGRAPH_FUNCTION_BEGIN
-    for (auto iter : events_map_) {
+    for (auto& iter : events_map_) {
         CGRAPH_DELETE_PTR(iter.second)
     }
 
@@ -45,25 +42,33 @@ CStatus GEventManager::clear() {
 }
 
 
-CStatus GEventManager::trigger(const std::string &key, GEventType type) {
+CStatus GEventManager::trigger(const std::string &key, GEventType type, GEventAsyncStrategy strategy) {
     CGRAPH_FUNCTION_BEGIN
     auto result = events_map_.find(key);
-    if (events_map_.end() == result) {
-        CGRAPH_RETURN_ERROR_STATUS("event key [" + key + "] no find")
-    }
+    CGRAPH_RETURN_ERROR_STATUS_BY_CONDITION(events_map_.end() == result,
+                                            "event key [" + key + "] no find")
 
     auto event = result->second;
     CGRAPH_ASSERT_NOT_NULL(event)
-    status = event->process(type);
+    status = event->process(type, strategy);
     CGRAPH_FUNCTION_END
 }
 
 
-GEventObject* GEventManager::setThreadPool(UThreadPoolPtr ptr) {
-    CGRAPH_ASSERT_INIT_RETURN_NULL(false)
-    CGRAPH_ASSERT_NOT_NULL_RETURN_NULL(ptr)
+std::shared_future<CVoid> GEventManager::asyncTrigger(const std::string &key, GEventAsyncStrategy strategy) {
+    auto result = events_map_.find(key);
+    CGRAPH_THROW_EXCEPTION_BY_CONDITION(events_map_.end() == result || !result->second,
+                                        "event key [" + key + "] no find");
+
+    auto event = result->second;
+    return event->asyncProcess(strategy);
+}
+
+
+GEventObjectPtr GEventManager::setThreadPool(UThreadPoolPtr ptr) {
+    CGRAPH_ASSERT_NOT_NULL_THROW_ERROR(ptr)
     for (auto& iter : events_map_) {
-        CGRAPH_ASSERT_NOT_NULL_RETURN_NULL(iter.second)
+        CGRAPH_ASSERT_NOT_NULL_THROW_ERROR(iter.second)
         (iter.second)->setThreadPool(ptr);
     }
 
@@ -73,6 +78,26 @@ GEventObject* GEventManager::setThreadPool(UThreadPoolPtr ptr) {
 
 GEventManager::~GEventManager() {
     clear();
+}
+
+
+CStatus GEventManager::reset() {
+    CGRAPH_FUNCTION_BEGIN
+    for (auto& iter : events_map_) {
+        iter.second->asyncWait(GEventAsyncStrategy::PIPELINE_RUN_FINISH);
+    }
+    CGRAPH_FUNCTION_END
+}
+
+
+CStatus GEventManager::__create_4py(GEventPtr event, const std::string& key) {
+    CGRAPH_FUNCTION_BEGIN
+    CGRAPH_ASSERT_NOT_NULL_THROW_ERROR(event)
+    CGRAPH_RETURN_ERROR_STATUS_BY_CONDITION(events_map_.find(key) != events_map_.end(),
+                                            "event key [" + key + "] duplicate.");
+
+    events_map_[key] = event;
+    CGRAPH_FUNCTION_END
 }
 
 CGRAPH_NAMESPACE_END

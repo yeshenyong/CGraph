@@ -9,8 +9,11 @@
 #ifndef CGRAPH_GELEMENT_INL
 #define CGRAPH_GELEMENT_INL
 
-CGRAPH_NAMESPACE_BEGIN
+#include <typeinfo>
 
+#include "GElement.h"
+
+CGRAPH_NAMESPACE_BEGIN
 
 template<typename TAspect, typename TParam,
         c_enable_if_t<std::is_base_of<GAspect, TAspect>::value, int>,
@@ -22,9 +25,8 @@ GElementPtr GElement::addGAspect(TParam* param) {
     }
 
     GAspectPtr aspect = CGRAPH_SAFE_MALLOC_COBJECT(TAspect)
-    aspect->setName(this->getName());
     aspect->setAParam<TParam>(param);
-    aspect->setGParamManager(this->param_manager_);
+    // 为了适配 python版本，所有的aspect的信息填充，放到 pipeline 初始化之前的瞬间，统一做掉了
     aspect_manager_->add(aspect);
     return this;
 }
@@ -32,14 +34,12 @@ GElementPtr GElement::addGAspect(TParam* param) {
 
 template<typename TAspect, typename ...Args,
         c_enable_if_t<std::is_base_of<GTemplateAspect<Args...>, TAspect>::value, int>>
-GElement* GElement::addGAspect(Args... args) {
+GElementPtr GElement::addGAspect(Args... args) {
     if (!aspect_manager_) {
         aspect_manager_ = CGRAPH_SAFE_MALLOC_COBJECT(GAspectManager)
     }
 
-    auto aspect = UAllocator::safeMallocTemplateCObject<TAspect>(std::forward<Args>(args)...);
-    aspect->setName(this->getName());
-    aspect->setGParamManager(this->param_manager_);
+    auto aspect = CAllocator::safeMallocTemplateCObject<TAspect>(std::forward<Args>(args)...);
     aspect_manager_->add(aspect);
     return this;
 }
@@ -48,8 +48,8 @@ GElement* GElement::addGAspect(Args... args) {
 template<typename T,
         c_enable_if_t<std::is_base_of<GElementParam, T>::value, int> >
 GElementPtr GElement::addEParam(const std::string& key, T* param) {
-    CGRAPH_ASSERT_INIT_RETURN_NULL(false)
-    CGRAPH_ASSERT_NOT_NULL_RETURN_NULL(param)
+    CGRAPH_ASSERT_INIT_THROW_ERROR(false)
+    CGRAPH_ASSERT_NOT_NULL_THROW_ERROR(param)
     if (local_params_.end() != local_params_.find(key)) {
         // 如果重复同名key信息，则删除原先的内容
         CGRAPH_DELETE_PTR(local_params_[key]);
@@ -57,16 +57,21 @@ GElementPtr GElement::addEParam(const std::string& key, T* param) {
     T* cur = CGRAPH_SAFE_MALLOC_COBJECT(T);
     cur->clone(param);
 
-    local_params_[key] = cur;    // 写入其中
+    local_params_[key] = cur;
     return this;
 }
 
 
 template<typename T,
-        c_enable_if_t<std::is_base_of<GElementParam, T>::value, int> >
+        c_enable_if_t<std::is_base_of<GElementParam, T>::value, int>>
 T* GElement::getEParam(const std::string& key) {
     auto iter = local_params_.find(key);
-    return dynamic_cast<T *>((iter != local_params_.end()) ? iter->second : nullptr);
+    if (iter == local_params_.end()) {
+        return nullptr;
+    }
+
+    auto param = iter->second;
+    return likely(typeid(T) == typeid(*param)) ? static_cast<T *>(param) : nullptr;
 }
 
 CGRAPH_NAMESPACE_END

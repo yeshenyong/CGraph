@@ -10,10 +10,9 @@
 
 CGRAPH_NAMESPACE_BEGIN
 
-UThreadPool::UThreadPool(CBool autoInit, const UThreadPoolConfig& config) noexcept {
+UThreadPool::UThreadPool(const CBool autoInit, const UThreadPoolConfig& config) noexcept {
     cur_index_ = 0;
     is_init_ = false;
-    input_task_num_ = 0;
     this->setConfig(config);    // setConfig 函数，用在 is_init_ 设定之后
     if (autoInit) {
         this->init();
@@ -40,23 +39,40 @@ CStatus UThreadPool::setConfig(const UThreadPoolConfig &config) {
 }
 
 
+UThreadPoolConfig UThreadPool::getConfig() const {
+    return config_;
+}
+
+
 CStatus UThreadPool::init() {
     CGRAPH_FUNCTION_BEGIN
     if (is_init_) {
         CGRAPH_FUNCTION_END
     }
 
-    monitor_thread_ = std::move(std::thread(&UThreadPool::monitor, this));
+    if (config_.monitor_enable_) {
+        // 默认不开启监控线程
+        monitor_thread_ = std::thread(&UThreadPool::monitor, this);
+    }
     thread_record_map_.clear();
+    thread_record_map_[std::hash<std::thread::id>{}(std::this_thread::get_id())] = CGRAPH_MAIN_THREAD_ID;
+    task_queue_.setup();
     primary_threads_.reserve(config_.default_thread_size_);
     for (int i = 0; i < config_.default_thread_size_; i++) {
-        auto ptr = CGRAPH_SAFE_MALLOC_COBJECT(UThreadPrimary);    // 创建核心线程数
-        ptr->setThreadPoolInfo(i, &task_queue_, &primary_threads_, &config_);
-        status += ptr->init();
-
+        auto* pt = CGRAPH_SAFE_MALLOC_COBJECT(UThreadPrimary);    // 创建核心线程数
+        pt->setThreadPoolInfo(i, &task_queue_, &primary_threads_, &config_);
         // 记录线程和匹配id信息
-        thread_record_map_[(CSize)std::hash<std::thread::id>{}(ptr->thread_.get_id())] = i;
-        primary_threads_.emplace_back(ptr);
+        primary_threads_.emplace_back(pt);
+    }
+
+    /**
+     * 等待所有thread 设置完毕之后，再进行 init()，
+     * 避免在个别的平台上，可能出现 thread竞争访问其他线程、并且导致异常的情况
+     * 参考： https://github.com/ChunelFeng/CGraph/issues/309
+     */
+    for (int i = 0; i < config_.default_thread_size_; i++) {
+        status += primary_threads_[i]->init();
+        thread_record_map_[std::hash<std::thread::id>{}(primary_threads_[i]->thread_.get_id())] = i;
     }
     CGRAPH_FUNCTION_CHECK_STATUS
 
@@ -73,17 +89,18 @@ CStatus UThreadPool::init() {
 }
 
 
-CStatus UThreadPool::submit(const UTaskGroup& taskGroup, CMSec ttl) {
+CStatus UThreadPool::submit(const UTaskGroup& taskGroup, const CMSec ttl) {
     CGRAPH_FUNCTION_BEGIN
     CGRAPH_ASSERT_INIT(true)
 
     std::vector<std::future<CVoid>> futures;
+    futures.reserve(taskGroup.getSize());
     for (const auto& task : taskGroup.task_arr_) {
         futures.emplace_back(commit(task));
     }
 
     // 计算最终运行时间信息
-    auto deadline = std::chrono::system_clock::now()
+    const auto& deadline = std::chrono::steady_clock::now()
                     + std::chrono::milliseconds(std::min(taskGroup.getTtl(), ttl));
 
     for (auto& fut : futures) {
@@ -104,20 +121,20 @@ CStatus UThreadPool::submit(const UTaskGroup& taskGroup, CMSec ttl) {
 }
 
 
-CStatus UThreadPool::submit(CGRAPH_DEFAULT_CONST_FUNCTION_REF func, CMSec ttl,
+CStatus UThreadPool::submit(CGRAPH_DEFAULT_CONST_FUNCTION_REF func, const CMSec ttl,
                             CGRAPH_CALLBACK_CONST_FUNCTION_REF onFinished) {
     return submit(UTaskGroup(func, ttl, onFinished));
 }
 
 
-CIndex UThreadPool::getThreadNum(CSize tid) {
-    int threadNum = CGRAPH_SECONDARY_THREAD_COMMON_ID;
-    auto result = thread_record_map_.find(tid);
+CIndex UThreadPool::getThreadIndex(const CSize tid) {
+    int index = CGRAPH_SECONDARY_THREAD_COMMON_ID;
+    const auto result = thread_record_map_.find(tid);
     if (result != thread_record_map_.end()) {
-        threadNum = result->second;
+        index = result->second;
     }
 
-    return threadNum;
+    return index;
 }
 
 
@@ -128,8 +145,9 @@ CStatus UThreadPool::destroy() {
     }
 
     // primary 线程是普通指针，需要delete
-    for (auto &pt : primary_threads_) {
-        status += pt->destroy();        
+    for (const auto& pt : primary_threads_) {
+        CGRAPH_ASSERT_NOT_NULL(pt);
+        status += pt->destroy();
     }
     CGRAPH_FUNCTION_CHECK_STATUS
 
@@ -146,7 +164,9 @@ CStatus UThreadPool::destroy() {
     primary_threads_.clear();
 
     // secondary 线程是智能指针，不需要delete
+    task_queue_.reset();
     for (auto &st : secondary_threads_) {
+        CGRAPH_ASSERT_NOT_NULL(st.get());
         status += st->destroy();
     }
     CGRAPH_FUNCTION_CHECK_STATUS
@@ -163,13 +183,32 @@ CBool UThreadPool::isInit() const {
 }
 
 
-CIndex UThreadPool::dispatch(CIndex origIndex) {
+CStatus UThreadPool::releaseSecondaryThread(CInt size) {
+    CGRAPH_FUNCTION_BEGIN
+
+    // 先将所有已经结束的，给删掉
+    CGRAPH_LOCK_GUARD lock(st_mutex_);
+    for (auto iter = secondary_threads_.begin(); iter != secondary_threads_.end(); ) {
+        !(*iter)->done_ ? secondary_threads_.erase(iter++) : iter++;
+    }
+
+    CGRAPH_RETURN_ERROR_STATUS_BY_CONDITION((size > static_cast<CInt>(secondary_threads_.size())),    \
+                                            "cannot release [" + std::to_string(size) + "] secondary thread,"    \
+                                            + "only [" + std::to_string(secondary_threads_.size()) + "] left.")
+
+    // 再标记几个需要删除的信息
+    for (auto iter = secondary_threads_.begin();
+         iter != secondary_threads_.end() && size-- > 0; ) {
+        (*iter)->done_ = false;
+        ++iter;
+    }
+    CGRAPH_FUNCTION_END
+}
+
+
+CIndex UThreadPool::dispatch(const CIndex origIndex) {
     CIndex realIndex = 0;
     if (CGRAPH_DEFAULT_TASK_STRATEGY == origIndex) {
-        /**
-         * 如果是默认策略信息，在[0, default_thread_size_) 之间的，通过 thread 中queue来调度
-         * 在[default_thread_size_, max_thread_size_) 之间的，通过 pool 中的queue来调度
-         */
         realIndex = cur_index_++;
         if (cur_index_ >= config_.max_thread_size_ || cur_index_ < 0) {
             cur_index_ = 0;
@@ -182,11 +221,13 @@ CIndex UThreadPool::dispatch(CIndex origIndex) {
 }
 
 
-CStatus UThreadPool::createSecondaryThread(CInt size) {
+CStatus UThreadPool::createSecondaryThread(const CInt size) {
     CGRAPH_FUNCTION_BEGIN
 
-    int leftSize = (int)(config_.max_thread_size_ - config_.default_thread_size_ - secondary_threads_.size());
-    int realSize = std::min(size, leftSize);    // 使用 realSize 来确保所有的线程数量之和，不会超过设定max值
+    const int leftSize = static_cast<int>(config_.max_thread_size_ - config_.default_thread_size_ - secondary_threads_.size());
+    const int realSize = std::min(size, leftSize);    // 使用 realSize 来确保所有的线程数量之和，不会超过设定max值
+
+    CGRAPH_LOCK_GUARD lock(st_mutex_);
     for (int i = 0; i < realSize; i++) {
         auto ptr = CGRAPH_MAKE_UNIQUE_COBJECT(UThreadSecondary)
         ptr->setThreadPoolInfo(&task_queue_, &priority_task_queue_, &config_);
@@ -205,24 +246,36 @@ CVoid UThreadPool::monitor() {
             CGRAPH_SLEEP_SECOND(1)
         }
 
-        int span = config_.monitor_span_;
+        auto span = config_.monitor_span_;
         while (config_.monitor_enable_ && is_init_ && span--) {
             CGRAPH_SLEEP_SECOND(1)    // 保证可以快速退出
         }
 
         // 如果 primary线程都在执行，则表示忙碌
-        bool busy = std::all_of(primary_threads_.begin(), primary_threads_.end(),
-                                [](UThreadPrimaryPtr ptr) { return nullptr != ptr && ptr->is_running_; });
+        const bool busy = !primary_threads_.empty() && std::all_of(primary_threads_.begin(), primary_threads_.end(),
+                                [](UThreadPrimaryPtr ptr) { return ptr && ptr->is_running_; });
 
         // 如果忙碌或者priority_task_queue_中有任务，则需要添加 secondary线程
         if (busy || !priority_task_queue_.empty()) {
             createSecondaryThread(1);
         }
 
+        CGRAPH_LOCK_GUARD lock(st_mutex_);
         // 判断 secondary 线程是否需要退出
         for (auto iter = secondary_threads_.begin(); iter != secondary_threads_.end(); ) {
             (*iter)->freeze() ? secondary_threads_.erase(iter++) : iter++;
         }
+    }
+}
+
+
+CVoid UThreadPool::wakeupAllThread() const {
+    for (auto& pt : primary_threads_) {
+        pt->wakeup();
+    }
+
+    for (auto& st : secondary_threads_) {
+        st->wakeup();
     }
 }
 

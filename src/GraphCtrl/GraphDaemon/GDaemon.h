@@ -26,6 +26,14 @@ protected:
     virtual CVoid daemonTask(GDaemonParamPtr param) = 0;
 
     /**
+     * 修改下一次休眠的时间
+     * @param param
+     * @return
+     * @notice 返回值 <=0 的时候，不生效。 > 0 的时候，仅针对下一次生效
+     */
+    virtual CMSec modify(GDaemonParamPtr param);
+
+    /**
      * 获取设置的延时信息
      * @return
      */
@@ -37,9 +45,14 @@ private:
 
     friend class GDaemonManager;
     friend class GPipeline;
+    friend class GStorage;
 
 private:
     UTimer timer_;                              // 计时器
+
+
+public:
+    CMSec __getInterval_4py() const;
 };
 
 using GDaemonPtr = GDaemon *;

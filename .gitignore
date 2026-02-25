@@ -2,9 +2,7 @@
 .DS_Store
 /src/cmake-build-debug/
 /src/cmake-build-release/
-/cmake-build-debug/
-/cmake-build-release/
-/cmake-build-debug-coverage/
+/cmake-build-*/
 /build/
 /.xmake/
 /CGraph.srctrlbm
@@ -12,3 +10,11 @@
 /CGraph.srctrlprj
 /.scannerwork/
 .vscode/
+/.cache/
+/bazel-*
+/MODULE.bazel.lock
+/python/build
+/python/dist
+/python/PyCGraph.egg-info
+/python/src
+__pycache__

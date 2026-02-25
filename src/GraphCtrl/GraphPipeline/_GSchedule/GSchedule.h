@@ -15,28 +15,38 @@
 CGRAPH_NAMESPACE_BEGIN
 
 class GSchedule : public GraphObject {
-protected:
+private:
     /**
-     * 将调度资源修改为 shared 模式
+     * 设置调度资源模式
      * @param tp
      * @return
      */
-    CStatus makeShared(UThreadPoolPtr tp);
+    CStatus makeType(UThreadPoolPtr tp);
 
-    CStatus init() override;
+    /**
+     * 获取线程池信息
+     * @return
+     */
+    UThreadPoolPtr getThreadPool();
 
-    CStatus run() override;
+    CStatus init() final;
+
+    CStatus run() final;
 
     CStatus destroy() final;
+
+    explicit GSchedule() = default;
 
     ~GSchedule() override;
 
 private:
-    UThreadPoolPtr thread_pool_ = nullptr;          // 线程池类
-    UThreadPoolConfig config_;                      // 线程池的配置信息
-    GScheduleType type_ = GScheduleType::UNIQUE;    // 调度类型
+    UThreadPoolPtr unique_tp_ = nullptr;                                  // 内部独占的线程池
+    UThreadPoolPtr shared_tp_ = nullptr;                                  // 外部输入的线程池
+    UThreadPoolConfig config_;                                            // 线程池的配置信息
+    internal::GScheduleType type_ = internal::GScheduleType::UNIQUE;      // 调度类型
 
     friend class GPipeline;
+    friend class GStorage;
 };
 
 CGRAPH_NAMESPACE_END

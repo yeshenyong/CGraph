@@ -11,55 +11,36 @@
 
 #include <mutex>
 #include <chrono>
+#include <iomanip>
 #include <ctime>
 #include <cstdarg>
 #include <algorithm>
+#include <thread>
+#include <chrono>
 
 #include "../CBasic/CBasicInclude.h"
 
 CGRAPH_NAMESPACE_BEGIN
 
 /**
- * 定制化输出
- * @param cmd
- * @param ...
- * 注：内部包含全局锁，不建议正式上线的时候使用
+ * 获取当前的ms信息
+ * @return
  */
-static std::mutex g_echo_mtx;
-inline CVoid CGRAPH_ECHO(const char *cmd, ...) {
-#ifdef _CGRAPH_SILENCE_
-    return;
-#endif
+inline CMSec CGRAPH_GET_CURRENT_MS() {
+    // 获取当前的时间戳信息
+    return (CMSec)std::chrono::time_point_cast<std::chrono::milliseconds>    \
+        (std::chrono::steady_clock::now()).time_since_epoch().count();
+}
 
-    std::lock_guard<std::mutex> lock{ g_echo_mtx };
-#ifndef _WIN32
-    // 非windows系统，打印到毫秒
-    auto now = std::chrono::system_clock::now();
-    // 通过不同精度获取相差的毫秒数
-    uint64_t disMs = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count()
-                     - std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count() * 1000;
-    time_t tt = std::chrono::system_clock::to_time_t(now);
-    auto localTime = localtime(&tt);
-    char strTime[32] = { 0 };
-    sprintf(strTime, "[%04d-%02d-%02d %02d:%02d:%02d.%03d]", localTime->tm_year + 1900,
-            localTime->tm_mon + 1, localTime->tm_mday, localTime->tm_hour,
-            localTime->tm_min, localTime->tm_sec, (int)disMs);
-    std::cout << "[CGraph] " << strTime << " ";
-#else
-    // windows系统，打印到秒
-    time_t curTime;
-    time(&curTime);
-    std::string ct = ctime(&curTime);
-    std::cout << "[CGraph] ["
-              << ct.assign(ct.begin(), ct.end()-1)    // 去掉时间的最后一位\n信息
-              << "] ";
-#endif
 
-    va_list args;
-    va_start(args, cmd);
-    vprintf(cmd, args);
-    va_end(args);
-    std::cout << "\n";
+/**
+ * 获取当前的ms信息(包含小数)
+ * @return
+ */
+inline CFMSec CGRAPH_GET_CURRENT_ACCURATE_MS() {
+    // 获取当前的时间戳信息
+    return (CFMSec)std::chrono::time_point_cast<std::chrono::microseconds>    \
+                (std::chrono::steady_clock::now()).time_since_epoch().count() / (CFMSec)1000.0;
 }
 
 
@@ -126,6 +107,25 @@ T CGRAPH_SUM(T t) {
 template<typename T, typename... Args>
 T CGRAPH_SUM(T val, Args... args) {
     return val + CGRAPH_SUM(args...);
+}
+
+
+/**
+ * 模拟的yield操作，兼容了 sleep 和 yield 两种情况
+ * 考虑到yield 在不同的os中，会有不同的实现方式，提供不同实现版本的yield方法
+ * @return
+ */
+inline CVoid CGRAPH_YIELD() {
+#ifdef _CGRAPH_SLEEP_MS_AS_YIELD_
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+#elif _CGRAPH_SLEEP_US_AS_YIELD_
+    std::this_thread::sleep_for(std::chrono::microseconds(1));
+#elif _CGRAPH_SLEEP_NS_AS_YIELD_
+    std::this_thread::sleep_for(std::chrono::nanoseconds(1));
+#else
+    // 默认情况下，还是直接调用系统的yield
+    std::this_thread::yield();
+#endif
 }
 
 CGRAPH_NAMESPACE_END

@@ -11,7 +11,8 @@
 
 #include "GEngine.h"
 #include "GEngineDefine.h"
-#include "GStaticEngine/GStaticEngine.h"
 #include "GDynamicEngine/GDynamicEngine.h"
+#include "GTopoEngine/GTopoEngine.h"
+#include "GStaticEngine/GStaticEngine.h"
 
 #endif //CGRAPH_GENGINEINCLUDE_H

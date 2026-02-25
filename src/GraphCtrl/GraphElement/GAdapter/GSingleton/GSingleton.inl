@@ -3,8 +3,11 @@
 @Contact: chunel@foxmail.com
 @File: GSingleton.cpp
 @Time: 2021/10/30 10:24 下午
-@Desc: 
+@Desc:
 ***************************/
+
+#ifndef CGRAPH_GSINGLETON_INL
+#define CGRAPH_GSINGLETON_INL
 
 #include "GSingleton.h"
 
@@ -18,6 +21,13 @@ std::atomic<CBool> GSingleton<T>::s_is_init_(false);
 
 
 template <typename T>
+GSingleton<T>::GSingleton() {
+    this->element_type_ = GElementType::SINGLETON;
+    session_ = URandom<>::generateSession(CGRAPH_STR_SINGLETON);
+}
+
+
+template <typename T>
 CStatus GSingleton<T>::init() {
     CGRAPH_FUNCTION_BEGIN
     /* 确保仅 GSingletonNode 类型内容，init一次 */
@@ -26,7 +36,7 @@ CStatus GSingleton<T>::init() {
     }
 
     /* 因为采取的是饥汉模式，不需要判断ptr是否为空了 */
-    auto element = dynamic_cast<GElementPtr>(s_singleton_.get());
+    auto element = dynamic_cast<T *>(s_singleton_.get());
     status = element->init();
     if (status.isOK()) {
         s_is_init_ = true;
@@ -53,7 +63,7 @@ CStatus GSingleton<T>::destroy() {
         CGRAPH_FUNCTION_END
     }
 
-    auto element = dynamic_cast<GElementPtr>(s_singleton_.get());
+    auto element = dynamic_cast<T *>(s_singleton_.get());
     status = element->destroy();
     if (status.isOK()) {
         s_is_init_ = false;
@@ -64,36 +74,66 @@ CStatus GSingleton<T>::destroy() {
 
 
 template <typename T>
-CStatus GSingleton<T>::setElementInfo(const std::set<GElementPtr> &dependElements,
-                                      const std::string &name,
-                                      CSize loop,
-                                      GParamManagerPtr paramManager,
-                                      GEventManagerPtr eventManager) {
+CStatus GSingleton<T>::addElementInfo(const std::set<GElementPtr> &depends,
+                                      const std::string &name, CSize loop) {
     CGRAPH_FUNCTION_BEGIN
     CGRAPH_ASSERT_INIT(false)
-    CGRAPH_ASSERT_NOT_NULL(paramManager)
-    CGRAPH_ASSERT_NOT_NULL(eventManager)
 
-    // 这里，内部和外部均需要设定name信息
-    this->setName(name)->setLoop(loop);
-    status = this->addDependGElements(dependElements);
+    status = this->addDependGElements(depends);
     CGRAPH_FUNCTION_CHECK_STATUS
 
+    // 这里，内部和外部均需要设定name信息
+    this->setName(name);
+    this->setLoop(loop);
     // 获取单例信息，然后将信息node中信息
-    auto element = dynamic_cast<GElementPtr>(s_singleton_.get());
-    if (element->param_manager_) {
-        // 设置一次即可，不支持多次设置
-        CGRAPH_FUNCTION_END
-    }
-
-    /**
-     * 内部不需要设置loop信息了，因为是根据adapter的loop次数循环的。
-     * 依赖关系也注册在adapter上
-     */
-    element->param_manager_ = paramManager;
-    element->event_manager_ = eventManager;
+    auto element = dynamic_cast<T *>(s_singleton_.get());
     element->name_ = name;
     CGRAPH_FUNCTION_END
 }
 
+
+template <typename T>
+CStatus GSingleton<T>::addManagers(GParamManagerPtr paramManager,
+                                   GEventManagerPtr eventManager,
+                                   GStageManagerPtr stageManager) {
+    CGRAPH_FUNCTION_BEGIN
+
+    CGRAPH_ASSERT_INIT(false)
+    CGRAPH_ASSERT_NOT_NULL(paramManager, eventManager, stageManager)
+    auto element = dynamic_cast<T *>(s_singleton_.get());
+    status = element->addManagers(paramManager, eventManager, stageManager);
+
+    CGRAPH_FUNCTION_END
+}
+
+
+template <typename T>
+CBool GSingleton<T>::isHold(){
+    auto element = dynamic_cast<T *>(s_singleton_.get());
+    return element->isHold();
+}
+
+
+template <typename T>
+CBool GSingleton<T>::isMatch() {
+    auto element = dynamic_cast<T *>(s_singleton_.get());
+    return element->isMatch();
+}
+
+
+template <typename T>
+CBool GSingleton<T>::isRegistered() const {
+    auto element = dynamic_cast<T *>(s_singleton_.get());
+    return element->isRegistered();
+}
+
+
+template <typename T>
+const std::string& GSingleton<T>::getName() const {
+    auto element = dynamic_cast<T *>(s_singleton_.get());
+    return element->getName();
+}
+
 CGRAPH_NAMESPACE_END
+
+#endif //CGRAPH_GSINGLETON_INL

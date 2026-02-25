@@ -3,7 +3,7 @@
 @Contact: chunel@foxmail.com
 @File: GSingleton.h
 @Time: 2021/10/30 10:24 下午
-@Desc: 本功能，仅在C++17或以上版本生效
+@Desc: 本功能今后不再维护，推荐使用 GEvent 替换
 ***************************/
 
 #ifndef CGRAPH_GSINGLETON_H
@@ -15,30 +15,27 @@ CGRAPH_NAMESPACE_BEGIN
 
 template<typename T>
 class GSingleton : public GAdapter {
-protected:
-    explicit GSingleton() {
-        this->element_type_ = GElementType::SINGLETON;
-        session_ = URandom<>::generateSession(CGRAPH_STR_SINGLETON);
-    }
+private:
+    explicit GSingleton();
 
-    CStatus init() override;
-    CStatus run() override;
-    CStatus destroy() override;
+    CStatus init() final;
+    CStatus run() final;
+    CStatus destroy() final;
 
-    /**
-     * 适配singleton信息
-     * @param dependElements
-     * @param name
-     * @param loop
-     * @param paramManager
-     * @param eventManager
-     * @return
-     */
-    CStatus setElementInfo(const std::set<GElementPtr> &dependElements,
-                           const std::string &name,
-                           CSize loop,
-                           GParamManagerPtr paramManager,
-                           GEventManagerPtr eventManager) override;
+    CStatus addElementInfo(const std::set<GElementPtr> &depends,
+                           const std::string &name, CSize loop) final;
+
+    CStatus addManagers(GParamManagerPtr paramManager,
+                        GEventManagerPtr eventManager,
+                        GStageManagerPtr stageManager) final;
+
+    CBool isHold() final;
+
+    CBool isMatch() final;
+
+    CBool isRegistered() const final;
+
+    const std::string& getName() const final;
 
 private:
     static USingleton<T> s_singleton_;                    // 单例

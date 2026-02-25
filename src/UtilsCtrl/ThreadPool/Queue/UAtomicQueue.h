@@ -43,7 +43,7 @@ public:
      */
     CBool tryPop(T& value) {
         CBool result = false;
-        if (mutex_.try_lock()) {
+        if (!queue_.empty() && mutex_.try_lock()) {
             if (!queue_.empty()) {
                 value = std::move(*queue_.front());
                 queue_.pop();
@@ -64,7 +64,7 @@ public:
      */
     CBool tryPop(std::vector<T>& values, int maxPoolBatchSize) {
         CBool result = false;
-        if (mutex_.try_lock()) {
+        if (!queue_.empty() && mutex_.try_lock()) {
             while (!queue_.empty() && maxPoolBatchSize-- > 0) {
                 values.emplace_back(std::move(*queue_.front()));
                 queue_.pop();
@@ -81,11 +81,19 @@ public:
      * 阻塞式等待弹出
      * @return
      */
-    std::unique_ptr<T> waitPop() {
+    std::unique_ptr<T> popWithTimeout(CMSec ms) {
         CGRAPH_UNIQUE_LOCK lk(mutex_);
-        cv_.wait(lk, [this] { return !queue_.empty(); });
+        if (!cv_.wait_for(lk, std::chrono::milliseconds(ms),
+                          [this] { return (!queue_.empty()) || (!ready_flag_); })) {
+            return nullptr;
+        }
+
+        if (queue_.empty() || !ready_flag_) {
+            return nullptr;
+        }
+
         std::unique_ptr<T> result = std::move(queue_.front());
-        queue_.pop();
+        queue_.pop();    // 如果等成功了，则弹出一个信息
         return result;
     }
 
@@ -116,7 +124,7 @@ public:
                 mutex_.unlock();
                 break;
             } else {
-                std::this_thread::yield();
+                CGRAPH_YIELD();
             }
         }
         cv_.notify_one();
@@ -132,10 +140,31 @@ public:
         return queue_.empty();
     }
 
+
+    /**
+     * 功能是通知所有的辅助线程停止工作
+     * @return
+     */
+    CVoid reset() {
+        ready_flag_ = false;
+        cv_.notify_all();
+    }
+
+
+    /**
+     * 初始化状态
+     * @return
+     */
+    CVoid setup() {
+        ready_flag_ = true;
+        queue_ = {};
+    }
+
     CGRAPH_NO_ALLOWED_COPY(UAtomicQueue)
 
 private:
-    std::queue<std::unique_ptr<T>> queue_;
+    std::queue<std::unique_ptr<T>> queue_ {};    // 任务队列
+    CBool ready_flag_ { true };                  // 执行标记，主要用于快速释放 destroy 逻辑中，多个辅助线程等待的状态
 };
 
 CGRAPH_NAMESPACE_END

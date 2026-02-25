@@ -9,14 +9,13 @@
 #ifndef CGRAPH_HELLOCGRAPHNODE_H
 #define CGRAPH_HELLOCGRAPHNODE_H
 
-#include "../../src/CGraph.h"
+#include "CGraph.h"
 
 class HelloCGraphNode : public CGraph::GNode {
 public:
-    CStatus run () override {
-        CStatus status;
+    CStatus run() override {
         std::cout << "Hello, CGraph." << std::endl;
-        return status;
+        return CStatus();
     }
 };
 
